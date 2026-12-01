@@ -129,7 +129,7 @@ def _pct(x):
 
 def team_text(events, state, site: str) -> str:
     """Team-Challenge: neue Wette mit Analyse, Auszahlung, Ziel erreicht."""
-    lines = ["🤝 <b>Team-Challenge</b> · Timeo + Joel · 200 → 10'000 CHF"]
+    lines = ["🤝 <b>Team-Challenge</b> · Timeo + Joel · 100 → 10'000 CHF"]
     for kind, att, bet in events:
         if kind == "placed":
             legs = []
@@ -148,6 +148,7 @@ def team_text(events, state, site: str) -> str:
             lines.append(f"Versuch {att['n']} · Wette {len(att['bets'])} · {an.get('candidates', 0)} Wetten geprüft\n" + "\n".join(legs) +
                          f"\nEinsatz {_chf(bet['stake'])} CHF · Quote {bet['odds']:.2f} · Chance (vorsichtigste Stimme) {_pct(bet['p'])}\n"
                          f"Bei Erfolg: {_chf(bet['stake'] * bet['odds'])} CHF"
+                         + (f"\n\n🗣 <b>Diskussion</b>\n{esc(an['debate'])}" if an.get("debate") else "")
                          + ("\n\nGeprüft:\n" + "\n".join(rev) if rev else ""))
         elif kind == "cashout":
             lines.append(f"💰 <b>{_chf(att['cashout'])} CHF ausgezahlt</b> (3'000 erreicht). Weiter mit {_chf(att['bank'])} CHF · "

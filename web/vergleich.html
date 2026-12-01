@@ -278,6 +278,7 @@ svg.chart { width: 100%; height: 220px; display: block; }
 .vote i em { display: block; height: 100%; }
 .vote.m em { background: var(--muted); } .vote.a em { background: var(--a); } .vote.b em { background: var(--b); } .vote.c em { background: var(--ink); }
 .vote.c b { text-decoration: underline 2px; text-underline-offset: 3px; }
+.debate { margin: 0; font-size: 13.5px; line-height: 1.5; padding: 10px 12px; border-left: 3px solid var(--b); background: var(--sunken); border-radius: 0 var(--radius) var(--radius) 0; }
 .rev { padding: 8px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
 .rev:first-of-type { border-top: 0; }
 .backlink { display: inline-block; margin: 0; font-size: 13.5px; font-weight: 600; color: var(--muted); text-decoration: none; }
@@ -793,9 +794,9 @@ footer { margin-top: 36px; font-size: 12px; color: var(--muted); }
       <div class="team-cash"><span>Eingezahlt <b>${num(C.deposited || 0, 0)}</b></span><span>Ausgezahlt <b>${num(C.withdrawn || 0, 0)}</b></span><span>Reserve <b>${num(C.reserve || 0, 0)}</b></span><span>Treffer <b>${S.bets ? Math.round(100 * S.won / S.bets) + "%" : "–"}</b></span></div>
       ${ob ? `<div class="team-sub">Aktuelle Wette · ${an ? an.candidates + " Wetten geprüft" : ""}</div>
         <div class="money" style="display:flex;gap:8px;align-items:baseline;margin:4px 0"><b style="font:700 26px/1 var(--font-display)">${num(ob.stake)}</b><span class="muted">→</span><b style="font:700 26px/1 var(--font-display)">${num(ob.stake * ob.odds)}</b><small class="muted" style="margin-left:auto;text-align:right;font-size:12.5px">Quote ${num(ob.odds)}<br>vorsichtigste Stimme ${vp(ob.probability)}</small></div>
-        ${legRows}${reviewed}${alts}` : `<div class="empty">Gerade keine Wette offen. Geprüft wird alle 2 Stunden.</div>`}
+        ${legRows}${an && an.debate ? `<div class="team-sub">Diskussion der Modelle</div><p class="debate">${esc(an.debate)}</p>` : ""}${reviewed}${alts}` : `<div class="empty">Gerade keine Wette offen. Geprüft wird alle 2 Stunden.</div>`}
       ${hist.length ? `<div class="team-sub">Bisherige Team-Wetten</div><ul class="tips">${hist.map((b) => `<li><span><b>${b.legs.length > 1 ? b.legs.length + "er-Kombi" : esc(b.legs[0].label)}</b> · ${num(b.odds)}<small>${b.legs.map((l) => `${esc(l.home)} – ${esc(l.away)}${l.score ? " " + esc(l.score) : ""}`).join(" + ")} · Versuch ${b.n}</small></span><span class="r">${num(b.stake)} →<br><span class="st ${b.status}">${b.status === "won" ? "✓ " + num(b.payout) : b.status === "lost" ? "✗ 0.00" : "zurück"}</span></span></li>`).join("")}</ul>` : ""}
-      <p class="note" style="margin-top:12px">Vor jeder Wette werden alle Wetten um Quote 2 mit drei Stimmen bewertet: Buchmacher (ohne Marge), GoalOracle-Modell und Joels Modell. Gewählt wird die Wette, der auch die vorsichtigste Stimme die höchste Chance gibt. Start 200 CHF (je 100), ab 3'000 CHF werden 1'000 ausgezahlt und neue Versuche daraus bezahlt. Sicher ist bei Quote 2 nichts: etwa jede zweite Wette geht verloren.</p>
+      <p class="note" style="margin-top:12px">Vor jeder Wette werden alle Wetten um Quote 2 mit drei Stimmen bewertet: Buchmacher (ohne Marge), GoalOracle-Modell und Joels Modell. Gewählt wird die Wette, der auch die vorsichtigste Stimme die höchste Chance gibt. Start 100 CHF (je 50), ab 3'000 CHF werden 1'000 ausgezahlt und neue Versuche daraus bezahlt. Sicher ist bei Quote 2 nichts: etwa jede zweite Wette geht verloren.</p>
     </div>`;
   }
 

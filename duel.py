@@ -86,7 +86,7 @@ def export_challenge(chal: dict | None, label) -> dict | None:
             if bt.get("analysis"):
                 an = bt["analysis"]
                 b["analysis"] = {
-                    "candidates": an.get("candidates"), "p_market": bt.get("p_market"),
+                    "candidates": an.get("candidates"), "p_market": bt.get("p_market"), "debate": an.get("debate"),
                     "alternatives": [{"p": o["p"], "odds": o["odds"], "legs": [
                         {"home": l["home"], "away": l["away"], "label": lbl(l["key"], l["home"], l["away"]),
                          "odds": l["odds"], "votes": l["votes"]} for l in o["legs"]]} for o in an.get("alternatives", [])],

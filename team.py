@@ -1,4 +1,4 @@
-"""Team-Challenge (Timeo + Joel): gemeinsam von 200 auf 10'000 CHF.
+"""Team-Challenge (Timeo + Joel): gemeinsam von 100 auf 10'000 CHF.
 
 Vor jeder Wette eine Analyse mit drei unabhängigen Stimmen:
   Markt       Buchmacher-Quote ohne Marge (die beste einzelne Schätzung)
@@ -18,7 +18,7 @@ import challenge as CH
 from joelmodel import JoelModel
 from sources.espn import parse_date
 
-START = 200.0            # je 100 CHF von Timeo und Joel
+START = 100.0            # je 50 CHF von Timeo und Joel
 GOAL = 10_000.0
 MIN_ODDS, MAX_ODDS = 1.85, 2.30
 HOURS = 30
@@ -151,6 +151,74 @@ def joel_open_legs(joel: JoelModel | None) -> list[dict]:
         return []
 
 
+# Rückblick vom 14.11.2026: beide Modelle auf denselben 1'424 Spielen (Top-5-Ligen), Log-Loss 1X2
+BACKTEST = {"n": 1424, "goaloracle": 0.981, "joel": 0.999, "market": 0.965}
+
+
+def _pp(x):
+    return f"{x * 100:.0f} %"
+
+
+def track_record(state: dict) -> dict:
+    """Wer lag in der Team-Challenge bisher näher am Ergebnis? (Brier-Abstand je abgerechnetem Spiel)"""
+    go = jo = n = 0
+    for att in state.get("attempts", []):
+        for b in att["bets"]:
+            for l in b["legs"]:
+                v = l.get("votes") or {}
+                if l.get("status") not in ("won", "lost") or v.get("goaloracle") is None or v.get("joel") is None:
+                    continue
+                hit = 1.0 if l["status"] == "won" else 0.0
+                dg, dj = (v["goaloracle"] - hit) ** 2, (v["joel"] - hit) ** 2
+                n += 1
+                go += dg < dj
+                jo += dj < dg
+    return {"n": n, "goaloracle": go, "joel": jo}
+
+
+def debate(bet: dict, state: dict) -> str:
+    """Kurze Diskussion der Modelle und der dokumentierte Entscheid."""
+    legs = bet["legs"]
+    prod = lambda k: (math.prod(l["votes"][k] for l in legs) if all(l["votes"].get(k) is not None for l in legs) else None)
+    g, j, m, c = prod("goaloracle"), prod("joel"), prod("market"), bet["p"]
+    what = "diese Kombi" if len(legs) > 1 else "diesen Tipp"
+    parts = []
+    if j is None and g is not None:
+        parts.append(f"GoalOracle gibt {what} {_pp(g)}, der Markt {_pp(m)}. Joels Modell kennt "
+                     f"{'nicht alle Spiele' if len(legs) > 1 else 'das Spiel nicht'} (Wettbewerb fehlt in seinen Daten); "
+                     f"seine Stimme fehlt, darum wird der Tipp leicht abgewertet.")
+    elif g is None and j is not None:
+        parts.append(f"Joel gibt {what} {_pp(j)}, der Markt {_pp(m)}. GoalOracle hat für diesen Markt keine eigene Zahl.")
+    elif g is not None and j is not None:
+        parts.append(f"GoalOracle gibt {what} {_pp(g)}, Joel {_pp(j)}, der Markt {_pp(m)}.")
+        diff = abs(g - j)
+        if diff <= 0.05:
+            parts.append(f"Die beiden Modelle sind sich einig (nur {diff * 100:.0f} Punkte auseinander).")
+        else:
+            hi, lo = ("GoalOracle", "Joel") if g > j else ("Joel", "GoalOracle")
+            parts.append(f"{hi} ist deutlich optimistischer als {lo} ({diff * 100:.0f} Punkte). "
+                         f"Im Rückblick über {BACKTEST['n']:,} Spiele lag GoalOracle genauer "
+                         f"(Log-Loss {BACKTEST['goaloracle']:.3f} gegen {BACKTEST['joel']:.3f})"
+                         + (", sein Argument ist das stärkere. Weil Joel widerspricht, gilt als Kompromiss "
+                            "trotzdem die vorsichtigere Zahl." if hi == "GoalOracle" else
+                            ", darum wird Joels höhere Zahl nicht übernommen."))
+        below = [n for n, v in (("GoalOracle", g), ("Joel", j)) if v < m - 0.02]
+        if not below:
+            parts.append("Keines der Modelle liegt unter dem Markt, niemand widerspricht der Wette.")
+        else:
+            parts.append(f"{' und '.join(below)} {'liegt' if len(below) == 1 else 'liegen'} unter dem Markt und bremst.")
+    tr = track_record(state)
+    if tr["n"] >= 5:
+        parts.append(f"Bisher in der Team-Challenge näher am Ergebnis: GoalOracle in {tr['goaloracle']}, "
+                     f"Joel in {tr['joel']} von {tr['n']} Spielen.")
+    alt = (bet.get("analysis") or {}).get("alternatives") or []
+    entscheid = f"Entscheid: gespielt wird mit der vorsichtigsten Stimme, {_pp(c)}"
+    if alt:
+        entscheid += f"; die nächstbeste Wette kam nur auf {_pp(alt[0]['p'])}"
+    parts.append(entscheid + ".")
+    return " ".join(parts).replace("1,424", "1'424")
+
+
 def update(state, upcoming, by_id, now: datetime, joel: JoelModel | None, my_challenge: dict | None):
     mine = []
     if my_challenge and my_challenge.get("attempts"):
@@ -160,4 +228,8 @@ def update(state, upcoming, by_id, now: datetime, joel: JoelModel | None, my_cha
                     for l in att["bets"][-1]["legs"]]
     an = Analyst(joel)
     chooser = lambda up, t: an.choose(up, t, mine, joel_open_legs(joel))
-    return CH.update(state, upcoming, by_id, now, start=START, goal=GOAL, chooser=chooser, swappable=False)
+    state, events = CH.update(state, upcoming, by_id, now, start=START, goal=GOAL, chooser=chooser, swappable=False)
+    for kind, att, bet in events:
+        if kind == "placed" and bet.get("analysis"):
+            bet["analysis"]["debate"] = debate(bet, state)
+    return state, events
