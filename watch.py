@@ -114,8 +114,10 @@ def run(root: Path, label, send, dispatch, now: datetime | None = None, log=prin
                 st = [results.get(l["id"]) or (l["status"] if l.get("status") in ("won", "lost", "void") else None) for l in legs]
                 if "lost" in st:
                     nw = sum(b["status"] == "won" for b in att["bets"])
+                    res_ = chal.get("reserve", 0)
                     lines.append(f"Wette verloren. Versuch {att['n']} endet nach {nw} {'Sieg' if nw == 1 else 'Siegen'}. "
-                                 f"Neuer Versuch mit 100 CHF.")
+                                 + (f"Neuer Versuch mit 100 CHF aus der Reserve (danach noch {_chf(res_ - 100)} CHF)."
+                                    if res_ >= 100 else "Neuer Versuch mit 100 CHF."))
                     decided = True
                 elif None not in st:
                     q = math.prod(l["odds"] for l, r in zip(legs, st) if r == "won")

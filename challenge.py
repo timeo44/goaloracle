@@ -18,6 +18,10 @@ from sources.espn import DEAD, FINAL_90, parse_date
 
 START = 100.0
 GOAL = 100_000.0
+# Auszahlung (ab 1.12.2026): erreicht ein Versuch 3'000 CHF, gehen 1'000 CHF in die Reserve.
+# Neue Versuche werden zuerst aus der Reserve bezahlt, erst wenn sie leer ist mit frischem Geld.
+CASHOUT_AT = 3000.0
+CASHOUT = 1000.0
 MIN_ODDS = 1.85          # etwa verdoppeln: rund 10 Siege bis zum Ziel
 MAX_ODDS = 2.30
 MIN_P = 0.40
@@ -135,14 +139,23 @@ def _settle_leg(leg, e):
 
 
 def _new_attempt(state, now):
+    if state.get("reserve", 0) >= START:
+        state["reserve"] = round(state["reserve"] - START, 2)
+        source = "reserve"
+    else:
+        state["deposited"] = round(state.get("deposited", 0) + START, 2)
+        source = "einzahlung"
     state["attempts"].append({"n": len(state["attempts"]) + 1, "started": now.isoformat(), "ended": None,
-                              "result": "open", "bank": START, "peak": START, "bets": []})
+                              "result": "open", "bank": START, "peak": START, "bets": [], "source": source})
 
 
 def update(state: dict | None, upcoming, by_id, now: datetime) -> tuple[dict, list[str]]:
     """Wertet die offene Wette aus und setzt bei Bedarf die nächste. Gibt (Zustand, Ereignisse) zurück."""
     state = state or {"start": START, "goal": GOAL, "since": now.isoformat(), "attempts": []}
     events = []
+    if "deposited" not in state:   # Kasse einführen: alle bisherigen Versuche waren frisches Geld
+        state.update(deposited=START * len(state["attempts"]), withdrawn=0.0, reserve=0.0,
+                     cashout_since=now.isoformat())
     if not state["attempts"]:
         _new_attempt(state, now)
     for _ in range(3):   # pro Lauf: abrechnen, dann ggf. neue Wette
@@ -171,6 +184,11 @@ def update(state: dict | None, upcoming, by_id, now: datetime) -> tuple[dict, li
             att["bank"] = bet["payout"]
             att["peak"] = max(att["peak"], att["bank"])
             events.append((bet["status"], att, bet))
+            if att["bank"] >= CASHOUT_AT and not att.get("cashout") and att["bank"] < GOAL:
+                att.update(cashout=CASHOUT, cashout_at=now.isoformat(), bank=round(att["bank"] - CASHOUT, 2))
+                state["reserve"] = round(state.get("reserve", 0) + CASHOUT, 2)
+                state["withdrawn"] = round(state.get("withdrawn", 0) + CASHOUT, 2)
+                events.append(("cashout", att, bet))
             if att["bank"] >= GOAL:
                 att.update(result="won", ended=now.isoformat())
                 events.append(("goal", att, bet))
@@ -194,6 +212,10 @@ def update(state: dict | None, upcoming, by_id, now: datetime) -> tuple[dict, li
         "goals": sum(a["result"] == "won" for a in done),
         "bets": sum(len([b for b in a["bets"] if b["status"] in ("won", "lost")]) for a in state["attempts"]),
         "won": sum(sum(b["status"] == "won" for b in a["bets"]) for a in state["attempts"]),
+        "deposited": state.get("deposited", 0), "withdrawn": state.get("withdrawn", 0),
+        "reserve": state.get("reserve", 0),
+        # Was real übrig wäre: Reserve + laufender Versuch − frisch eingezahltes Geld
+        "net": round(state.get("reserve", 0) + state["attempts"][-1]["bank"] - state.get("deposited", 0), 2),
     }
     state["updated"] = now.isoformat()
     return state, events

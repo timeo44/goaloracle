@@ -121,6 +121,9 @@ def _chf(x: float) -> str:
     return f"{x:,.2f}".replace(",", "'")
 
 
+chal_reserve = [0.0]   # wird vor dem Text gesetzt (Reserve nach der Auszahlung)
+
+
 def challenge_text(events, site: str) -> str:
     """Nachricht zur Challenge: neue Wette, Gewinn, Verlust oder Ziel erreicht."""
     lines = ["🏆 <b>Challenge</b> · 100 → 100'000 CHF"]
@@ -142,6 +145,9 @@ def challenge_text(events, site: str) -> str:
         elif kind == "lost":
             lines.append(f"❌ Verloren. Versuch {att['n']} endet nach {n_won} {'Sieg' if n_won == 1 else 'Siegen'} (Höchststand {_chf(att['peak'])} CHF).\n"
                          f"Neuer Versuch startet mit 100 CHF.")
+        elif kind == "cashout":
+            lines.append(f"💰 <b>{_chf(att['cashout'])} CHF ausgezahlt</b> (Versuch {att['n']} hat 3'000 erreicht).\n"
+                         f"Weiter mit {_chf(att['bank'])} CHF · Reserve für nächste Versuche: {_chf(chal_reserve[0])} CHF")
         elif kind == "goal":
             lines.append(f"🎉 <b>Ziel erreicht!</b> Versuch {att['n']}: {_chf(att['bank'])} CHF")
     if site:
@@ -427,9 +433,10 @@ def main():
     tg = TG.find_group(token, owner, tg_file) if token and owner and not args.dry_run else {}
     # Telegram: nur noch Challenge. Neue Wetten (und Ziel erreicht) meldet dieser Lauf,
     # Anpfiff und Abpfiff mit Resultat meldet der Wächter (watch.py).
-    chal_events = [e for e in chal_events if e[0] in ("placed", "goal")]
+    chal_events = [e for e in chal_events if e[0] in ("placed", "goal", "cashout")]
     new_paper = new_paper if C.TELEGRAM.get("paper") else []
     if chal_events:
+        chal_reserve[0] = chal.get("reserve", 0)
         ctext = challenge_text(chal_events, os.getenv("SITE_URL", ""))
         if args.dry_run or not token or not owner:
             print(ctext)

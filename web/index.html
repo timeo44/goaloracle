@@ -395,6 +395,12 @@ form.sim { display: grid; gap: 14px; }
 @media (hover: hover) { .btn:hover { filter: brightness(1.08); } }
 .btn:disabled { opacity: .55; cursor: progress; }
 .spseg { max-width: 300px; margin-bottom: 12px; }
+.cash { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 8px; padding: 14px 16px; margin-top: 12px; }
+.cash div { display: grid; gap: 4px; }
+.cash span { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.cash b { font: 700 20px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.cash p { grid-column: 1 / -1; margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
+@media (max-width: 420px) { .cash { grid-template-columns: repeat(2, 1fr); } }
 .swap-ctl { display: inline-flex; align-items: center; gap: 8px; }
 .swap-btn { appearance: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: 700 13px/1 var(--font-body); cursor: pointer; font-variant-numeric: tabular-nums; }
 .swap-btn svg { width: 18px; height: 18px; }
@@ -2061,7 +2067,7 @@ footer.foot p { margin: 0 0 4px; max-width: 80ch; }
       <div class="panel ch-hero">
         <div class="lbl">Versuch ${att.n} · ${wins} ${wins === 1 ? "Sieg" : "Siege"} in Folge</div>
         <div class="bank">${chf(att.bank)}<small>CHF</small></div>
-        <div class="sub">Ziel 100'000 CHF · noch rund ${need} Verdopplungen</div>
+        <div class="sub">Ziel 100'000 CHF · noch rund ${need} Verdopplungen${att.cashout ? ` · ${fmtChf(att.cashout)} schon ausgezahlt` : ""}</div>
         <div class="ladder" aria-hidden="true"><span class="track"></span>${S.best_peak > att.bank ? `<span class="best" style="left:${chPos(S.best_peak) * 100}%" title="Rekord"></span>` : ""}<span class="fill" style="width:${Math.max(1.5, chPos(att.bank) * 100)}%"></span>${dots}${ticks}</div>
       </div>
       ${open ? `<h2 class="sec" style="margin-top:22px">Aktuelle Wette</h2>${betCard(open, legs)}`
@@ -2072,7 +2078,13 @@ footer.foot p { margin: 0 0 4px; max-width: 80ch; }
         <div class="kpi"><dt data-tip="Gewonnene Wetten von allen abgerechneten Challenge-Wetten.">Treffer</dt><dd>${S.bets ? Math.round(100 * S.won / S.bets) + "%" : "–"}<small>${S.won} von ${S.bets}</small></dd></div>
         <div class="kpi ${S.goals ? "good" : ""}"><dt data-tip="Wie oft ein Versuch 100'000 CHF erreicht hat.">Ziel erreicht</dt><dd>${S.goals}<small>mal</small></dd></div>
       </dl>
-      ${steps ? `<h2 class="sec" style="margin-top:22px">Versuch ${att.n}</h2><div class="panel"><ol class="ch-steps">${steps}</ol></div>` : ""}
+      ${S.deposited != null ? `<div class="panel cash">
+        <div><span>Eingezahlt</span><b>${fmtChf(S.deposited)}</b></div>
+        <div><span>Ausgezahlt</span><b>${fmtChf(S.withdrawn)}</b></div>
+        <div><span>Reserve</span><b>${fmtChf(S.reserve)}</b></div>
+        <div><span>Bilanz</span><b class="${S.net >= 0 ? "pos-d" : "neg-d"}">${S.net >= 0 ? "+" : "−"}${fmtChf(Math.abs(S.net))}</b></div>
+        <p>Ab 3'000 CHF in einem Versuch werden einmal 1'000 CHF ausgezahlt und in die Reserve gelegt. Neue Versuche werden zuerst aus der Reserve bezahlt. Bilanz = Reserve + laufender Versuch − eingezahltes Geld.</p></div>` : ""}
+      ${steps ? `<h2 class="sec" style="margin-top:22px">Versuch ${att.n}${att.source === "reserve" ? ` <span class="muted" style="font-size:13px;text-transform:none;letter-spacing:0">aus der Reserve</span>` : ""}</h2><div class="panel"><ol class="ch-steps">${steps}</ol></div>` : ""}
       ${past ? `<h2 class="sec" style="margin-top:22px">Frühere Versuche</h2><div class="panel">${past}</div>` : ""}
       <p class="note">So funktioniert's: Start mit 100 CHF (Spielgeld). Immer nur eine Wette gleichzeitig. Der ganze Betrag wird weiter eingesetzt und jede Wette soll ihn etwa verdoppeln: 100 → 200 → 400 → 800 … nach rund 10 Siegen sind es 100'000. Ist eine Wette abgerechnet, kann am selben Tag die nächste folgen. Eine verlorene Wette beendet den Versuch, dann geht es wieder bei 100 CHF los. GoalOracle nimmt jeweils die sicherste Wette mit echter Quote: Einzeltipp, 2er- oder 3er-Kombi mit Gesamtquote 1.85 bis 2.30, davon die mit der höchsten Chance. Jede Wette und jedes Ergebnis kommt per Telegram.</p>
       <div class="duel-status" id="duel-status"><span class="muted">Tippduell: Verbindung wird geprüft …</span></div>`;
