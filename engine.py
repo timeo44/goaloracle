@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 import config as C
-from markets import all_markets, outcome_hit
+from markets import goal_markets, all_markets, outcome_hit
 from model import score_matrix
 from predictor import NATION_SLUGS, Params, Predictor, outcome_probs
 from sources.espn import DEAD, FINAL_90, FINAL_ET, parse_date
@@ -128,6 +128,9 @@ def r(x, d=4):
 
 
 # ---------------- Tipps für kommende Spiele ----------------
+MM_KEYS = {"1", "X", "2", "1X", "X2", "12", "BTTS", "NOBTTS"}
+
+
 def build_upcoming(pr: Predictor, events, info, form, odds, now):
     up = []
     for e in events:
@@ -157,6 +160,9 @@ def build_upcoming(pr: Predictor, events, info, form, odds, now):
             "sot": res["sot"],
             "tip": p.tip, "score": [hs, as_, r(ps, 3)],
             "m": {k: r(v) for k, v in mk.items()},
+            # reines Modell ohne Markt (für die Analyse der Team-Challenge)
+            "mm": {k: r(v) for k, v in goal_markets(res["matrix_model"]).items()
+                   if k in MM_KEYS or (k[:1] in "OU" and k.endswith(".5") and len(k) <= 4)},
             "odds": o,
             "grid": [[r(v) for v in row] for row in p.matrix[:7, :7]],
             "pick": pick_best(mk, o if res["known"] else {}),

@@ -60,24 +60,30 @@ def leg_result(leg: dict, s: dict) -> str | None:
 
 def run(root: Path, label, send, dispatch, now: datetime | None = None, log=print) -> int:
     now = now or datetime.now(timezone.utc)
-    chal = json.loads((root / "web" / "challenge.json").read_text())
     nf = root / "cache" / "notify.json"
     try:
         sent = json.loads(nf.read_text())
     except (OSError, ValueError):
         sent = {}
     site = os.getenv("SITE_URL", "")
-    # Kandidaten: die letzte Wette der letzten zwei Versuche (eine eben verlorene zählt noch)
+    # Kandidaten: die letzte Wette der letzten zwei Versuche (eine eben verlorene zählt noch),
+    # für die eigene Challenge und die Team-Challenge
     bets = []
-    for att in chal["attempts"][-2:]:
-        if att["bets"]:
-            bets.append((att, att["bets"][-1]))
+    for fname, title, prefix in (("challenge.json", "Challenge", ""), ("team.json", "🤝 Team-Challenge", "team|")):
+        try:
+            chal = json.loads((root / "web" / fname).read_text())
+        except (OSError, ValueError):
+            continue
+        for att in chal["attempts"][-2:]:
+            if att["bets"]:
+                bets.append((att, att["bets"][-1], chal, title, prefix))
     changed, decided = False, False
-    for att, bet in bets:
+    for att, bet, chal, title, prefix in bets:
         legs = bet["legs"]
         results = {}
+        start = chal.get("start", 100)
         for leg in legs:
-            k = f"{bet['placed']}|{leg['id']}|{leg['key']}"
+            k = f"{prefix}{bet['placed']}|{leg['id']}|{leg['key']}"
             ko = parse_date(leg["kickoff"])
             if now < ko - timedelta(minutes=5) or now > ko + timedelta(hours=8):
                 if leg.get("status") in ("won", "lost", "void"):
@@ -96,7 +102,7 @@ def run(root: Path, label, send, dispatch, now: datetime | None = None, log=prin
             win_amount = bet["stake"] * math.prod(l["odds"] for l in legs)
             if s["state"] == "in" and not sent.get(k + "|ko"):
                 lines = [f"⚽ <b>Anpfiff</b> · {h} – {a}", f"Tipp: {tip}"]
-                lines.append(f"Challenge Versuch {att['n']}: {_chf(bet['stake'])} → {_chf(win_amount)} CHF"
+                lines.append(f"{title} Versuch {att['n']}: {_chf(bet['stake'])} → {_chf(win_amount)} CHF"
                              + (f" · {len(legs)}er-Kombi" if len(legs) > 1 else ""))
                 if site:
                     lines.append(f'<a href="{site}vergleich.html">Live ansehen</a>')
@@ -109,15 +115,15 @@ def run(root: Path, label, send, dispatch, now: datetime | None = None, log=prin
                 mark = {"won": "✅ richtig", "lost": "❌ falsch", "void": "↩️ zählt nicht"}[res]
                 extra = "" if s["name"] in FINAL_90 or res != "void" else (
                     " (abgesagt)" if s["name"] in DEAD else " (Verlängerung)")
-                lines = [f"🏁 <b>Abpfiff</b> · {h} {score} {a}", f"Tipp: {tip} {mark}{extra}"]
+                lines = [f"🏁 <b>Abpfiff</b> · {h} {score} {a}", f"{title} · Tipp: {tip} {mark}{extra}"]
                 # Ist die ganze Wette damit entschieden?
                 st = [results.get(l["id"]) or (l["status"] if l.get("status") in ("won", "lost", "void") else None) for l in legs]
                 if "lost" in st:
                     nw = sum(b["status"] == "won" for b in att["bets"])
                     res_ = chal.get("reserve", 0)
                     lines.append(f"Wette verloren. Versuch {att['n']} endet nach {nw} {'Sieg' if nw == 1 else 'Siegen'}. "
-                                 + (f"Neuer Versuch mit 100 CHF aus der Reserve (danach noch {_chf(res_ - 100)} CHF)."
-                                    if res_ >= 100 else "Neuer Versuch mit 100 CHF."))
+                                 + (f"Neuer Versuch mit {_chf(start)} CHF aus der Reserve (danach noch {_chf(res_ - start)} CHF)."
+                                    if res_ >= start else f"Neuer Versuch mit {_chf(start)} CHF."))
                     decided = True
                 elif None not in st:
                     q = math.prod(l["odds"] for l, r in zip(legs, st) if r == "won")
@@ -133,7 +139,7 @@ def run(root: Path, label, send, dispatch, now: datetime | None = None, log=prin
                 changed = True
     if changed:
         cutoff = (now - timedelta(days=14)).isoformat()
-        sent = {k: v for k, v in sent.items() if k.split("|", 1)[0] >= cutoff}
+        sent = {k: v for k, v in sent.items() if k.removeprefix("team|").split("|", 1)[0] >= cutoff}
         nf.parent.mkdir(parents=True, exist_ok=True)
         nf.write_text(json.dumps(sent, ensure_ascii=False, indent=1))
     if decided:

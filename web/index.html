@@ -395,6 +395,13 @@ form.sim { display: grid; gap: 14px; }
 @media (hover: hover) { .btn:hover { filter: brightness(1.08); } }
 .btn:disabled { opacity: .55; cursor: progress; }
 .spseg { max-width: 300px; margin-bottom: 12px; }
+.team-card { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin-top: 16px; color: inherit; text-decoration: none; border-left: 3px solid var(--away); }
+.team-card > div { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.team-card .tc-l { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.team-card b { font: 700 26px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.team-card small { font-size: 12.5px; color: var(--muted); }
+.team-card .tc-bet { color: var(--ink); }
+.team-card svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
 .cash { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 8px; padding: 14px 16px; margin-top: 12px; }
 .cash div { display: grid; gap: 4px; }
 .cash span { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
@@ -2032,6 +2039,17 @@ footer.foot p { margin: 0 0 4px; max-width: 80ch; }
       throw new Error("dauert ungewöhnlich lange. Später neu laden.");
     } catch (err) { chSw.busy = false; chSw.msg = `<span class="neg-d">Hat nicht geklappt: ${esc(err.message)}</span>`; renderChallenge(); }
   });
+  // Team-Challenge (Timeo + Joel): kurze Übersicht, Details auf der Vergleichsseite
+  function teamCard() {
+    const T = data.team;
+    if (!T || !T.attempts || !T.attempts.length) return "";
+    const a = T.attempts[T.attempts.length - 1], ob = (a.bets || []).find((b) => b.status === "open");
+    const w = a.bets.filter((b) => b.status === "won").length;
+    return `<a class="panel team-card" href="vergleich.html#team">
+      <div><span class="tc-l">🤝 Team-Challenge · Timeo + Joel</span><b>${chf(a.bank)} CHF</b><small>Versuch ${a.n} · ${w} ${w === 1 ? "Sieg" : "Siege"} · Ziel 10'000${T.reserve ? " · Reserve " + fmtChf(T.reserve) : ""}</small>
+      ${ob ? `<small class="tc-bet">Läuft: ${ob.legs.map((l) => esc(l.label) + " (" + esc(l.home) + " – " + esc(l.away) + ")").join(" + ")} · Quote ${ob.odds.toFixed(2)}</small>` : ""}</div>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg></a>`;
+  }
   function renderChallenge() {
     const el = $("#view-challenge"), C = data.challenge;
     if (!C || !C.attempts || !C.attempts.length) {
@@ -2070,6 +2088,7 @@ footer.foot p { margin: 0 0 4px; max-width: 80ch; }
         <div class="sub">Ziel 100'000 CHF · noch rund ${need} Verdopplungen${att.cashout ? ` · ${fmtChf(att.cashout)} schon ausgezahlt` : ""}</div>
         <div class="ladder" aria-hidden="true"><span class="track"></span>${S.best_peak > att.bank ? `<span class="best" style="left:${chPos(S.best_peak) * 100}%" title="Rekord"></span>` : ""}<span class="fill" style="width:${Math.max(1.5, chPos(att.bank) * 100)}%"></span>${dots}${ticks}</div>
       </div>
+      ${teamCard()}
       ${open ? `<h2 class="sec" style="margin-top:22px">Aktuelle Wette</h2>${betCard(open, legs)}`
       : `<div class="panel" style="margin-top:16px"><div class="empty"><strong>Gerade keine Wette offen</strong>Sobald es ein passendes Spiel in den nächsten 30 Stunden gibt, setzt GoalOracle die nächste. Geprüft wird alle 2 Stunden.</div></div>`}
       <dl class="kpis" style="margin-top:16px">

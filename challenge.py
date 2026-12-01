@@ -138,26 +138,28 @@ def _settle_leg(leg, e):
         leg["result"] = [e["hs"], e["as"]]
 
 
-def _new_attempt(state, now):
-    if state.get("reserve", 0) >= START:
-        state["reserve"] = round(state["reserve"] - START, 2)
+def _new_attempt(state, now, start=START):
+    if state.get("reserve", 0) >= start:
+        state["reserve"] = round(state["reserve"] - start, 2)
         source = "reserve"
     else:
-        state["deposited"] = round(state.get("deposited", 0) + START, 2)
+        state["deposited"] = round(state.get("deposited", 0) + start, 2)
         source = "einzahlung"
     state["attempts"].append({"n": len(state["attempts"]) + 1, "started": now.isoformat(), "ended": None,
-                              "result": "open", "bank": START, "peak": START, "bets": [], "source": source})
+                              "result": "open", "bank": start, "peak": start, "bets": [], "source": source})
 
 
-def update(state: dict | None, upcoming, by_id, now: datetime) -> tuple[dict, list[str]]:
-    """Wertet die offene Wette aus und setzt bei Bedarf die nächste. Gibt (Zustand, Ereignisse) zurück."""
-    state = state or {"start": START, "goal": GOAL, "since": now.isoformat(), "attempts": []}
+def update(state: dict | None, upcoming, by_id, now: datetime, start=START, goal=GOAL,
+           chooser=None, swappable=True) -> tuple[dict, list[str]]:
+    """Wertet die offene Wette aus und setzt bei Bedarf die nächste. Gibt (Zustand, Ereignisse) zurück.
+    chooser(upcoming, now) -> (Auswahl-Liste, Zusatzinfos) für eigene Auswahlregeln (Team-Challenge)."""
+    state = state or {"start": start, "goal": goal, "since": now.isoformat(), "attempts": []}
     events = []
     if "deposited" not in state:   # Kasse einführen: alle bisherigen Versuche waren frisches Geld
-        state.update(deposited=START * len(state["attempts"]), withdrawn=0.0, reserve=0.0,
+        state.update(deposited=start * len(state["attempts"]), withdrawn=0.0, reserve=0.0,
                      cashout_since=now.isoformat())
     if not state["attempts"]:
-        _new_attempt(state, now)
+        _new_attempt(state, now, start)
     for _ in range(3):   # pro Lauf: abrechnen, dann ggf. neue Wette
         att = state["attempts"][-1]
         bet = att["bets"][-1] if att["bets"] else None
@@ -173,41 +175,47 @@ def update(state: dict | None, upcoming, by_id, now: datetime) -> tuple[dict, li
                 bet["status"] = "void" if all(s == "void" for s in st) else "won"
                 bet["payout"] = round(bet["stake"] * q, 2)
             else:
-                refresh_options(bet, upcoming, now)
+                if swappable:
+                    refresh_options(bet, upcoming, now)
                 break   # läuft noch: nichts Neues setzen
             bet["settled"] = now.isoformat()
             if bet["status"] == "lost":
                 att.update(result="lost", ended=now.isoformat(), bank=0.0)
                 events.append(("lost", att, bet))
-                _new_attempt(state, now)
+                _new_attempt(state, now, start)
                 continue
             att["bank"] = bet["payout"]
             att["peak"] = max(att["peak"], att["bank"])
             events.append((bet["status"], att, bet))
-            if att["bank"] >= CASHOUT_AT and not att.get("cashout") and att["bank"] < GOAL:
+            if att["bank"] >= CASHOUT_AT and not att.get("cashout") and att["bank"] < goal:
                 att.update(cashout=CASHOUT, cashout_at=now.isoformat(), bank=round(att["bank"] - CASHOUT, 2))
                 state["reserve"] = round(state.get("reserve", 0) + CASHOUT, 2)
                 state["withdrawn"] = round(state.get("withdrawn", 0) + CASHOUT, 2)
                 events.append(("cashout", att, bet))
-            if att["bank"] >= GOAL:
+            if att["bank"] >= goal:
                 att.update(result="won", ended=now.isoformat())
                 events.append(("goal", att, bet))
-                _new_attempt(state, now)
+                _new_attempt(state, now, start)
             continue
         # keine offene Wette: die nächste setzen
-        opts = pick_many(upcoming, now)
+        extra = {}
+        if chooser:
+            opts, extra = chooser(upcoming, now)
+        else:
+            opts = pick_many(upcoming, now)
         if opts:
             choice = opts[0]
             nb = {"placed": now.isoformat(), "stake": att["bank"], "status": "open", "payout": None,
-                  "kickoff": max(l["kickoff"] for l in choice["legs"]), **choice,
-                  "options": [{"legs": [dict(l) for l in o["legs"]], "p": o["p"], "odds": o["odds"]} for o in opts]}
+                  "kickoff": max(l["kickoff"] for l in choice["legs"]), **choice, **extra}
+            if swappable:
+                nb["options"] = [{"legs": [dict(l) for l in o["legs"]], "p": o["p"], "odds": o["odds"]} for o in opts]
             att["bets"].append(nb)
             events.append(("placed", att, nb))
         break
     done = [a for a in state["attempts"] if a["result"] != "open"]
     state["stats"] = {
         "attempts": len(state["attempts"]),
-        "best_peak": max([a["peak"] for a in state["attempts"]], default=START),
+        "best_peak": max([a["peak"] for a in state["attempts"]], default=start),
         "best_wins": max([sum(b["status"] == "won" for b in a["bets"]) for a in state["attempts"]], default=0),
         "goals": sum(a["result"] == "won" for a in done),
         "bets": sum(len([b for b in a["bets"] if b["status"] in ("won", "lost")]) for a in state["attempts"]),

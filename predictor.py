@@ -192,7 +192,7 @@ class Predictor:
         p1, px, p2, po = outcome_probs(mat_model)
         out = {"lam": lam, "mu": mu, "rho": rho, "sot": used_sot,
                "p_model": [p1, px, p2], "po_model": po, "p_market": None, "po_market": None,
-               "matrix": mat_model, "known": self.reliable(e)}
+               "matrix": mat_model, "matrix_model": mat_model, "known": self.reliable(e)}
         # Markt-Kalibrierung (nur bei verlässlichen Teams sinnvoll, sonst ebenfalls: Markt weiss mehr)
         if odds:
             pm, pom = market_probs(odds)

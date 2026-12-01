@@ -21,6 +21,8 @@ import config as C
 import engine as E
 import botd as B
 import challenge as CH
+import team as TEAM
+from joelmodel import JoelModel, load_db as load_joel_db
 import duel as DU
 from sources import telegram as TG
 import tuning as T
@@ -119,6 +121,42 @@ def wait_until(hhmm: str, max_minutes: int = 45):
 
 def _chf(x: float) -> str:
     return f"{x:,.2f}".replace(",", "'")
+
+
+def _pct(x):
+    return "–" if x is None else f"{x * 100:.0f}%"
+
+
+def team_text(events, state, site: str) -> str:
+    """Team-Challenge: neue Wette mit Analyse, Auszahlung, Ziel erreicht."""
+    lines = ["🤝 <b>Team-Challenge</b> · Timeo + Joel · 200 → 10'000 CHF"]
+    for kind, att, bet in events:
+        if kind == "placed":
+            legs = []
+            for l in bet["legs"]:
+                ko = E.parse_date(l["kickoff"]).astimezone(TZ)
+                v = l.get("votes") or {}
+                legs.append(f"• <b>{esc(label(l['key'], l['home'], l['away']))}</b> ({l['odds']:.2f})\n"
+                            f"  {esc(l['home'])} – {esc(l['away'])} · {WD[ko.weekday()]} {ko:%H:%M}\n"
+                            f"  Markt {_pct(v.get('market'))} · GoalOracle {_pct(v.get('goaloracle'))} · Joel {_pct(v.get('joel'))}")
+            an = bet.get("analysis") or {}
+            rev = []
+            for r in an.get("reviewed", []):
+                v = r.get("votes")
+                if v:
+                    rev.append(f"{r['who']}-Tipp {esc(label(r['key'], r['home'], r['away']))}: vorsichtigste Stimme {_pct(v.get('consensus'))}")
+            lines.append(f"Versuch {att['n']} · Wette {len(att['bets'])} · {an.get('candidates', 0)} Wetten geprüft\n" + "\n".join(legs) +
+                         f"\nEinsatz {_chf(bet['stake'])} CHF · Quote {bet['odds']:.2f} · Chance (vorsichtigste Stimme) {_pct(bet['p'])}\n"
+                         f"Bei Erfolg: {_chf(bet['stake'] * bet['odds'])} CHF"
+                         + ("\n\nGeprüft:\n" + "\n".join(rev) if rev else ""))
+        elif kind == "cashout":
+            lines.append(f"💰 <b>{_chf(att['cashout'])} CHF ausgezahlt</b> (3'000 erreicht). Weiter mit {_chf(att['bank'])} CHF · "
+                         f"Reserve: {_chf(state.get('reserve', 0))} CHF")
+        elif kind == "goal":
+            lines.append(f"🎉 <b>Ziel erreicht!</b> {_chf(att['bank'])} CHF")
+    if site:
+        lines.append(f'<a href="{site}vergleich.html">Team-Challenge ansehen</a>')
+    return "\n\n".join(lines)
 
 
 chal_reserve = [0.0]   # wird vor dem Text gesetzt (Reserve nach der Auszahlung)
@@ -374,6 +412,10 @@ def main():
     paper = E.run_paper(load_json(WEB / "paper.json", None), upcoming, by_id, now)
     new_paper = [b for b in paper["bets"] if b.get("placed") == now.isoformat()]
     chal, chal_events = CH.update(load_json(WEB / "challenge.json", None), upcoming, by_id, now)
+    # Team-Challenge (Timeo + Joel): Analyse mit Markt, GoalOracle und Joels Modell
+    joel_con = load_joel_db(ROOT / "cache" / "joel.db")
+    joel = JoelModel(joel_con, now) if joel_con else None
+    team, team_events = TEAM.update(load_json(WEB / "team.json", None), upcoming, by_id, now, joel, chal)
     # Bets des Tages: um 10 Uhr (bzw. beim ersten Lauf danach) festlegen, danach nur auswerten
     local_now = now.astimezone(TZ)
     create = args.notify or args.dry_run or local_now.hour >= 10
@@ -405,6 +447,7 @@ def main():
         "botd_today": next((d for d in botd_state["days"] if not d.get("retro") and d["day"] == B.local_day(now)), None),
         "botd_stats": {k: botd_state[k] for k in ("stats_live", "stats_retro", "stats_all")},
         "challenge": chal,
+        "team": DU.export_challenge(team, label),
         "comp_names": {**{k: v[0] for k, v in C.DISPLAY.items()}, **C.OTHER_NAMES},
     }
     data["forms"] = {t: fdet[t] for t in shown if t in fdet}
@@ -418,6 +461,9 @@ def main():
     write_json(WEB / "data.json", data)
     write_json(WEB / "paper.json", paper)
     write_json(WEB / "challenge.json", chal)
+    write_json(WEB / "team.json", team)
+    write_json(WEB / "team-public.json", {"format": DU.FORMAT, "updated": now.isoformat(),
+                                          "challenge": DU.export_challenge(team, label)})
     write_json(WEB / "duel.json", DU.export(botd_state, chal, label, os.getenv("SITE_URL", ""), now))
     write_json(WEB / "botd.json", botd_state)
     write_json(WEB / "history.json", {"generated": now.isoformat(), "history": history})
@@ -435,6 +481,17 @@ def main():
     # Anpfiff und Abpfiff mit Resultat meldet der Wächter (watch.py).
     chal_events = [e for e in chal_events if e[0] in ("placed", "goal", "cashout")]
     new_paper = new_paper if C.TELEGRAM.get("paper") else []
+    team_events = [e for e in team_events if e[0] in ("placed", "goal", "cashout")]
+    if team_events:
+        ttext = team_text(team_events, team, os.getenv("SITE_URL", ""))
+        if args.dry_run or not token or not owner:
+            print(ttext)
+        else:
+            try:
+                TG.send(token, tg.get("chat_id") or owner, ttext, tg)
+                TG.save(tg_file, tg)
+            except RuntimeError as err:
+                print(f"Team-Nachricht fehlgeschlagen: {err}")
     if chal_events:
         chal_reserve[0] = chal.get("reserve", 0)
         ctext = challenge_text(chal_events, os.getenv("SITE_URL", ""))

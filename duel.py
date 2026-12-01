@@ -59,25 +59,46 @@ def export(botd_state: dict, chal: dict | None, label, site: str, now) -> dict:
                 "status": _status(b.get("hit"), b.get("result")), "score": _score(b.get("result")),
                 "retro": bool(d.get("retro")),
             })
-    challenge = None
-    if chal and chal.get("attempts"):
-        attempts = []
-        for att in chal["attempts"]:
-            bets = []
-            for bt in att["bets"]:
-                bets.append({
-                    "placed": bt["placed"], "stake": bt["stake"], "odds": bt["odds"], "probability": bt["p"],
-                    "status": bt["status"], "payout": bt.get("payout"),
-                    "legs": [{"kickoff": l["kickoff"], "competition": comp_name(l["comp"]),
-                              "home": l["home"], "away": l["away"], "pick": pick_code(l["key"]),
-                              "label": label(l["key"], l["home"], l["away"]), "odds": l["odds"],
-                              "status": l["status"], "score": _score(l.get("result")),
-                              "home_logo": l.get("home_logo"), "away_logo": l.get("away_logo"),
-                              "espn": {"league": l["comp"], "event": l["id"]}} for l in bt["legs"]],
-                })
-            attempts.append({"n": att["n"], "started": att["started"], "ended": att["ended"],
-                             "status": att["result"], "bank": att["bank"], "peak": att["peak"], "bets": bets})
-        challenge = {"start": chal["start"], "goal": chal["goal"], "currency": "CHF", "attempts": attempts}
+    challenge = export_challenge(chal, label)
     return {"format": FORMAT, "updated": now.isoformat(),
             "bot": {"name": "GoalOracle", "owner": "Timeo", "url": site or None},
             "tips": tips, "challenge": challenge}
+
+
+def export_challenge(chal: dict | None, label) -> dict | None:
+    """Challenge im Format tippduell/1 (auch für die Team-Challenge, dort mit Analyse)."""
+    if not chal or not chal.get("attempts"):
+        return None
+    lbl = lambda k, h, a: label(k, h, a)
+    attempts = []
+    for att in chal["attempts"]:
+        bets = []
+        for bt in att["bets"]:
+            b = {"placed": bt["placed"], "stake": bt["stake"], "odds": bt["odds"], "probability": bt["p"],
+                 "status": bt["status"], "payout": bt.get("payout"),
+                 "legs": [{"kickoff": l["kickoff"], "competition": comp_name(l["comp"]),
+                           "home": l["home"], "away": l["away"], "pick": pick_code(l["key"]),
+                           "label": lbl(l["key"], l["home"], l["away"]), "odds": l["odds"],
+                           "status": l["status"], "score": _score(l.get("result")),
+                           "home_logo": l.get("home_logo"), "away_logo": l.get("away_logo"),
+                           "espn": {"league": l["comp"], "event": l["id"]},
+                           **({"votes": l["votes"]} if l.get("votes") else {})} for l in bt["legs"]]}
+            if bt.get("analysis"):
+                an = bt["analysis"]
+                b["analysis"] = {
+                    "candidates": an.get("candidates"), "p_market": bt.get("p_market"),
+                    "alternatives": [{"p": o["p"], "odds": o["odds"], "legs": [
+                        {"home": l["home"], "away": l["away"], "label": lbl(l["key"], l["home"], l["away"]),
+                         "odds": l["odds"], "votes": l["votes"]} for l in o["legs"]]} for o in an.get("alternatives", [])],
+                    "reviewed": [{"who": r["who"], "home": r["home"], "away": r["away"],
+                                  "label": lbl(r["key"], r["home"], r["away"]) if r.get("key") else "",
+                                  "odds": r.get("odds"), "market_odds": r.get("market_odds"),
+                                  "votes": r.get("votes"), "note": r.get("note")} for r in an.get("reviewed", [])],
+                }
+            bets.append(b)
+        attempts.append({"n": att["n"], "started": att["started"], "ended": att["ended"],
+                         "status": att["result"], "bank": att["bank"], "peak": att["peak"],
+                         "cashout": att.get("cashout"), "source": att.get("source"), "bets": bets})
+    return {"start": chal["start"], "goal": chal["goal"], "currency": "CHF", "attempts": attempts,
+            "reserve": chal.get("reserve", 0), "deposited": chal.get("deposited", 0),
+            "withdrawn": chal.get("withdrawn", 0), "stats": chal.get("stats")}

@@ -259,6 +259,27 @@ svg.chart { width: 100%; height: 220px; display: block; }
 .ph-h { padding: 12px 14px 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .ph-h h3 { font-size: 17px; }
 .ph-b { padding: 4px 14px 12px; }
+.teamc { padding: 16px; border-top: 3px solid transparent; border-image: linear-gradient(90deg, var(--a), var(--b)) 1; }
+.teamc .track .gain, .teamc .track .goal-tick { background: var(--b); }
+.team-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
+.team-lbl { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.team-bank { font: 700 44px/1 var(--font-display); margin-top: 6px; font-variant-numeric: tabular-nums; }
+.team-bank small { font-size: 18px; color: var(--muted); margin-left: 4px; }
+.team-goal { text-align: right; font-size: 12px; color: var(--muted); }
+.team-goal b { font: 700 20px/1 var(--font-display); color: var(--ink); }
+.team-cash { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; font-size: 12.5px; color: var(--muted); }
+.team-cash b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.team-sub { margin: 16px 0 6px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.votes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 2px 0 10px; }
+.vote { display: grid; gap: 3px; font-size: 11px; }
+.vote small { color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vote b { font: 700 16px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.vote i { display: block; height: 4px; border-radius: 2px; background: var(--sunken); overflow: hidden; }
+.vote i em { display: block; height: 100%; }
+.vote.m em { background: var(--muted); } .vote.a em { background: var(--a); } .vote.b em { background: var(--b); } .vote.c em { background: var(--ink); }
+.vote.c b { text-decoration: underline 2px; text-underline-offset: 3px; }
+.rev { padding: 8px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.rev:first-of-type { border-top: 0; }
 .backlink { display: inline-block; margin: 0; font-size: 13.5px; font-weight: 600; color: var(--muted); text-decoration: none; }
 footer { margin-top: 36px; font-size: 12px; color: var(--muted); }
 </style>
@@ -524,6 +545,7 @@ footer { margin-top: 36px; font-size: 12px; color: var(--muted); }
       <div class="foot">${b.legs.length > 1 ? `${b.legs.length}er-Kombi: alle Tipps müssen aufgehen` : "Einzelwette"}</div></div>`;
   }
   function renderLive() {
+    renderTeam();
     const el = $("#live"); if (!el || !A) return;
     el.innerHTML = `<div class="livegrid">${liveCard(A, A.bot.name, "")}${liveCard(B, B ? B.bot.name : "Gegner", "bside")}</div>`;
     const ch = $("#chall");
@@ -535,7 +557,7 @@ footer { margin-top: 36px; font-size: 12px; color: var(--muted); }
   let liveTimer = null;
   async function refreshLive() {
     clearTimeout(liveTimer);
-    const legs = [A, B].filter(Boolean).map(openBet).filter((o) => o && o.bet).flatMap((o) => o.bet.legs).filter((l) => l.status === "open");
+    const legs = [A, B, TEAMBOT].filter(Boolean).map(openBet).filter((o) => o && o.bet).flatMap((o) => o.bet.legs).filter((l) => l.status === "open");
     const soon = legs.filter((l) => new Date(l.kickoff).getTime() - Date.now() < 36 * 3600e3);
     await Promise.all(soon.map(async (l) => { const r = await findLive(l); if (r) LIVE[legKey(l)] = r; }));
     renderLive();
@@ -742,6 +764,41 @@ footer { margin-top: 36px; font-size: 12px; color: var(--muted); }
     if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openSheet(+row.dataset.leg); }
   });
 
+  // ---------- Team-Challenge (Timeo + Joel) ----------
+  let TEAMBOT = null;
+  const vp = (x) => (x == null ? "–" : Math.round(x * 100) + "%");
+  function votesHtml(v) {
+    if (!v) return "";
+    const item = (name, x, cls) => `<span class="vote ${cls}"><small>${name}</small><b>${vp(x)}</b><i><em style="width:${x == null ? 0 : Math.round(x * 100)}%"></em></i></span>`;
+    return `<div class="votes">${item("Markt", v.market, "m")}${item("GoalOracle", v.goaloracle, "a")}${item("Joel", v.joel, "b")}${item("Vorsichtigste", v.consensus, "c")}</div>`;
+  }
+  function renderTeam() {
+    const el = $("#team"); if (!el) return;
+    const C = TEAMBOT && TEAMBOT.challenge;
+    if (!C || !C.attempts || !C.attempts.length) { el.innerHTML = `<div class="panel empty">Die Team-Challenge startet beim nächsten Lauf.</div>`; return; }
+    const att = C.attempts[C.attempts.length - 1], S = C.stats || {};
+    const ob = (att.bets || []).find((b) => b.status === "open");
+    const wins = att.bets.filter((b) => b.status === "won").length;
+    const pos = (v) => Math.max(0, Math.min(100, Math.log(Math.max(v, C.start) / C.start) / Math.log(C.goal / C.start) * 100));
+    const an = ob && ob.analysis;
+    const legRows = ob ? ob.legs.map((l) => matchRow(l) + votesHtml(l.votes)).join("") : "";
+    const reviewed = an && an.reviewed && an.reviewed.length ? `<div class="team-sub">Geprüfte Challenge-Tipps</div>${an.reviewed.map((r) => `<div class="rev"><div><b>${esc(r.who)}:</b> ${esc(r.label || "")} <span class="muted">${esc(r.home)} – ${esc(r.away)}${r.odds ? " · " + num(r.odds) : ""}</span></div>${r.votes ? votesHtml(r.votes) : `<div class="muted" style="font-size:12.5px">${esc(r.note || "")}</div>`}</div>`).join("")}` : "";
+    const alts = an && an.alternatives && an.alternatives.length ? `<div class="team-sub">Nächstbeste Wetten</div>${an.alternatives.map((o) => `<div class="rev"><div><b>${o.legs.map((l) => esc(l.label)).join(" + ")}</b> <span class="muted">${o.legs.map((l) => `${esc(l.home)} – ${esc(l.away)}`).join(" · ")} · Quote ${num(o.odds)} · vorsichtigste Stimme ${vp(o.p)}</span></div></div>`).join("")}` : "";
+    const hist = C.attempts.flatMap((a) => a.bets.map((b) => ({ ...b, n: a.n }))).filter((b) => b.status !== "open").reverse().slice(0, 10);
+    el.innerHTML = `<div class="panel teamc">
+      <div class="team-top"><div><div class="team-lbl">Timeo + Joel · Versuch ${att.n} · ${wins} ${wins === 1 ? "Sieg" : "Siege"} in Folge</div>
+        <div class="team-bank">${num(att.bank)}<small>CHF</small></div></div>
+        <div class="team-goal">Ziel<br><b>10'000</b></div></div>
+      <div class="track" style="margin-top:10px"><i style="width:${Math.max(1.5, pos(att.bank))}%;background:linear-gradient(90deg,var(--a),var(--b))"></i>${ob && betLive(ob) ? gainBar(pos(att.bank), pos(att.bank * ob.odds)) : ""}</div>
+      <div class="team-cash"><span>Eingezahlt <b>${num(C.deposited || 0, 0)}</b></span><span>Ausgezahlt <b>${num(C.withdrawn || 0, 0)}</b></span><span>Reserve <b>${num(C.reserve || 0, 0)}</b></span><span>Treffer <b>${S.bets ? Math.round(100 * S.won / S.bets) + "%" : "–"}</b></span></div>
+      ${ob ? `<div class="team-sub">Aktuelle Wette · ${an ? an.candidates + " Wetten geprüft" : ""}</div>
+        <div class="money" style="display:flex;gap:8px;align-items:baseline;margin:4px 0"><b style="font:700 26px/1 var(--font-display)">${num(ob.stake)}</b><span class="muted">→</span><b style="font:700 26px/1 var(--font-display)">${num(ob.stake * ob.odds)}</b><small class="muted" style="margin-left:auto;text-align:right;font-size:12.5px">Quote ${num(ob.odds)}<br>vorsichtigste Stimme ${vp(ob.probability)}</small></div>
+        ${legRows}${reviewed}${alts}` : `<div class="empty">Gerade keine Wette offen. Geprüft wird alle 2 Stunden.</div>`}
+      ${hist.length ? `<div class="team-sub">Bisherige Team-Wetten</div><ul class="tips">${hist.map((b) => `<li><span><b>${b.legs.length > 1 ? b.legs.length + "er-Kombi" : esc(b.legs[0].label)}</b> · ${num(b.odds)}<small>${b.legs.map((l) => `${esc(l.home)} – ${esc(l.away)}${l.score ? " " + esc(l.score) : ""}`).join(" + ")} · Versuch ${b.n}</small></span><span class="r">${num(b.stake)} →<br><span class="st ${b.status}">${b.status === "won" ? "✓ " + num(b.payout) : b.status === "lost" ? "✗ 0.00" : "zurück"}</span></span></li>`).join("")}</ul>` : ""}
+      <p class="note" style="margin-top:12px">Vor jeder Wette werden alle Wetten um Quote 2 mit drei Stimmen bewertet: Buchmacher (ohne Marge), GoalOracle-Modell und Joels Modell. Gewählt wird die Wette, der auch die vorsichtigste Stimme die höchste Chance gibt. Start 200 CHF (je 100), ab 3'000 CHF werden 1'000 ausgezahlt und neue Versuche daraus bezahlt. Sicher ist bei Quote 2 nichts: etwa jede zweite Wette geht verloren.</p>
+    </div>`;
+  }
+
   // Wetten einer Challenge (seit Duell-Start, sonst aktueller Versuch), neueste zuerst
   function betList(bot) {
     const c = bot && bot.challenge;
@@ -766,6 +823,7 @@ footer { margin-top: 36px; font-size: 12px; color: var(--muted); }
     const head = `<div class="vs">${side(A, nameA, "a", cA)}<div class="mid">VS</div>${side(B, nameB, "b", cB)}</div>`;
     if (!A) { app.innerHTML = head + `<div class="panel empty" style="margin-top:20px"><strong>Eigene Daten fehlen</strong>duel.json konnte nicht geladen werden.</div>`; return; }
     app.innerHTML = head + `
+      <h2 class="sec" id="team-h">🤝 Team-Challenge</h2><div id="team"></div>
       <h2 class="sec">Aktive Wetten</h2><div id="live"></div>
       <h2 class="sec">Challenge gesamt</h2><div id="chall"></div>
       <h2 class="sec">${CFG.started ? "Wetten seit dem Start" : "Aktueller Versuch"}</h2>
@@ -797,7 +855,11 @@ footer { margin-top: 36px; font-size: 12px; color: var(--muted); }
     CFG = await fetch("duel-config.json?t=" + Date.now(), { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
     SRC[1] = qs.get("b") || CFG.partner_url || PARTNER_URL;
     const [a, b] = await Promise.all([load(SRC[0]).catch(() => null), SRC[1] ? load(SRC[1]).catch((e) => { errB = e.message; return null; }) : Promise.resolve(null)]);
-    A = a; B = b; render(); refreshLive();
+    A = a; B = b;
+    const t = await fetch("team-public.json?t=" + Date.now(), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    TEAMBOT = t && t.challenge ? { bot: { name: "Team" }, updated: t.updated, challenge: t.challenge } : null;
+    render(); refreshLive();
+    if (location.hash === "#team" && $("#team-h")) $("#team-h").scrollIntoView();
   }
   boot();
   // Aktualisieren: Seite und alle Daten frisch vom Server holen (auch in der Homescreen-App)
